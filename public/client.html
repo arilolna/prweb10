@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Онлайн-аптека — сповіщення в реальному часі</title>
+  <style>
+    :root { color-scheme: light dark; --bg:#f3f6f9; --card:#fff; --text:#1f2d3d; --muted:#6b7b8b; --line:#dde5ec; --accent:#1b8a5a; --accent2:#0b6fb8; --danger:#c0392b; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#12181e; --card:#1b242d; --text:#e6edf3; --muted:#93a4b4; --line:#2b3947; } }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; background:var(--bg); color:var(--text); }
+    header { background:var(--accent); color:#fff; padding:16px 24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+    header h1 { margin:0; font-size:20px; }
+    #conn { padding:4px 12px; border-radius:14px; background:rgba(255,255,255,.2); font-size:13px; }
+    main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+    section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+    section h2 { margin:0 0 4px; font-size:17px; }
+    section p.hint { margin:0 0 12px; color:var(--muted); font-size:13px; }
+    .row { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+    input, select { flex:1 1 140px; min-width:0; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--text); font:inherit; }
+    button { padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+    button.secondary { background:var(--accent2); }
+    button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+    button.danger { background:var(--danger); }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    ul { list-style:none; margin:0; padding:0; max-height:220px; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+    li { padding:8px 10px; border-bottom:1px solid var(--line); font-size:13px; word-break:break-word; }
+    li:last-child { border-bottom:0; }
+    li time { color:var(--muted); margin-right:6px; font-variant-numeric:tabular-nums; }
+    li.empty { color:var(--muted); }
+    li.ok { border-left:3px solid var(--accent); }
+    li.err { border-left:3px solid var(--danger); }
+    .wide { grid-column:1/-1; }
+    a { color:var(--accent2); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>&#128138; Онлайн-аптека · сповіщення в реальному часі</h1>
+    <span id="conn">Відключено</span>
+  </header>
+
+  <main>
+    <!-- Рівень 1: ping/pong та широкомовлення -->
+    <section>
+      <h2>1. Загальні сповіщення (broadcast)</h2>
+      <p class="hint">Відкрийте цю сторінку у двох вкладках: повідомлення побачать усі підключені клієнти.</p>
+      <div class="row">
+        <input id="msg" placeholder="Текст сповіщення" value="Акція: знижка 10% на вітаміни!">
+        <button id="btnSend">Надіслати всім</button>
+      </div>
+      <div class="row"><button id="btnPing" class="ghost">ping &rarr; pong</button></div>
+      <ul id="listGlobal"><li class="empty">Подій поки немає</li></ul>
+    </section>
+
+    <!-- Рівень 2: кімнати -->
+    <section>
+      <h2>2. Кімната рецепта</h2>
+      <p class="hint">Формат кімнати за варіантом: <code>prescription_&lt;rxId&gt;</code>. Подія: <code>prescriptionApproved</code>.</p>
+      <div class="row">
+        <input id="room" value="prescription_101" placeholder="prescription_101">
+        <button id="btnJoin">Приєднатися</button>
+        <button id="btnLeave" class="ghost">Вийти</button>
+      </div>
+      <ul id="listRoom"><li class="empty">Приєднайтеся до кімнати, щоб отримувати події</li></ul>
+    </section>
+
+    <!-- Рівень 2: SSE -->
+    <section>
+      <h2>3. Потік SSE (кожні 5 секунд)</h2>
+      <p class="hint">Односторонній потік <code>GET /notifications/events/stream</code> через <code>EventSource</code>.</p>
+      <div class="row">
+        <button id="btnSse" class="secondary">Підключитися до SSE</button>
+        <button id="btnSseStop" class="ghost" disabled>Відключитися</button>
+      </div>
+      <ul id="listSse"><li class="empty">Потік не запущено</li></ul>
+    </section>
+
+    <!-- Рівень 3: сценарій -->
+    <section class="wide">
+      <h2>4. Зміна статусу рецепта (WebSocket + email)</h2>
+      <p class="hint">Викликає <code>PATCH /prescriptions/:id/status</code>. Підпишіться на кімнату вище, натисніть кнопку: подія з’явиться тут миттєво, а лист — у Mailpit (<a id="mailpit" href="http://localhost:8025" target="_blank" rel="noopener">http://localhost:8025</a>).</p>
+      <div class="row">
+        <input id="rxId" value="101" placeholder="ID рецепта" style="max-width:120px">
+        <select id="status">
+          <option value="APPROVED">APPROVED — верифіковано</option>
+          <option value="READY_FOR_PICKUP">READY_FOR_PICKUP — готово до видачі</option>
+          <option value="REJECTED">REJECTED — відхилено</option>
+        </select>
+        <input id="email" type="email" value="client@example.com" placeholder="Email пацієнта">
+        <input id="comment" placeholder="Коментар фармацевта (необов’язково)">
+        <button id="btnStatus">Змінити статус</button>
+      </div>
+      <ul id="listApi"><li class="empty">Відповідей поки немає</li></ul>
+    </section>
+  </main>
+
+  <!-- Клієнтська бібліотека віддається самим сервером Socket.IO -->
+  <script src="http://localhost:3000/socket.io/socket.io.js"></script>
+  <script>
+    const SERVER = 'http://localhost:3000';
+    const $ = (id) => document.getElementById(id);
+    const time = () => new Date().toLocaleTimeString('uk-UA');
+
+    function log(listId, text, cls) {
+      const list = $(listId);
+      const empty = list.querySelector('.empty');
+      if (empty) empty.remove();
+      const li = document.createElement('li');
+      if (cls) li.className = cls;
+      const t = document.createElement('time');
+      t.textContent = time();
+      li.append(t, document.createTextNode(text)); // textContent: захист від XSS
+      list.prepend(li);
+    }
+
+    // ---------- Socket.IO ----------
+    const socket = io(SERVER);
+    const setConn = (text) => ($('conn').textContent = text);
+
+    socket.on('connect', () => {
+      setConn('Підключено: ' + socket.id);
+      const room = new URLSearchParams(location.search).get('room'); // кнопка з листа: ?room=prescription_101
+      if (room && !joined.has(room)) { $('room').value = room; join(room); }
+      joined.forEach((r) => socket.emit('joinRoom', r)); // повторна підписка після перепідключення
+    });
+    socket.on('disconnect', () => setConn('Відключено'));
+    socket.on('connect_error', () => setConn('Помилка підключення (чи запущено сервер?)'));
+
+    socket.on('pong', (d) => log('listGlobal', 'pong: ' + d.iso, 'ok'));
+    socket.on('globalAlert', (d) => log('listGlobal', `[${d.from}] ${d.message}`));
+    socket.on('exception', (e) => log('listRoom', 'Помилка: ' + (e.message || JSON.stringify(e)), 'err'));
+    socket.on('prescriptionApproved', (d) => log('listRoom', `prescriptionApproved: рецепт №${d.prescriptionId} — ${d.message} (${d.status})` + (d.pharmacistComment ? ' — ' + d.pharmacistComment : ''), 'ok'));
+    socket.on('prescriptionRejected', (d) => log('listRoom', `prescriptionRejected: рецепт №${d.prescriptionId} — ${d.message}`, 'err'));
+
+    $('btnSend').onclick = () => { const m = $('msg').value.trim(); if (m) socket.emit('broadcastNotification', m); };
+    $('msg').onkeydown = (e) => { if (e.key === 'Enter') $('btnSend').click(); };
+    $('btnPing').onclick = () => socket.emit('ping');
+
+    // ---------- Кімнати ----------
+    const joined = new Set();
+    // Сервер відповідає подіями joinedRoom / leftRoom (див. EventsGateway)
+    socket.on('joinedRoom', (d) => { joined.add(d.room); log('listRoom', 'Приєднано до кімнати ' + d.room, 'ok'); });
+    socket.on('leftRoom', (d) => { joined.delete(d.room); log('listRoom', 'Вийшли з кімнати ' + d.room); });
+    function join(room) { socket.emit('joinRoom', room); }
+    $('btnJoin').onclick = () => { const r = $('room').value.trim(); if (r) join(r); };
+    $('btnLeave').onclick = () => { const r = $('room').value.trim(); if (r) socket.emit('leaveRoom', r); };
+
+    // ---------- SSE ----------
+    let es = null;
+    $('btnSse').onclick = () => {
+      if (es) return;
+      es = new EventSource(SERVER + '/notifications/events/stream');
+      es.addEventListener('metrics', (e) => {
+        const d = JSON.parse(e.data);
+        log('listSse', `#${d.tick} · підключень: ${d.activeConnections} · час сервера: ${new Date(d.serverTime).toLocaleTimeString('uk-UA')} · uptime: ${d.uptimeSeconds} с`, 'ok');
+      });
+      es.onerror = () => log('listSse', 'Помилка потоку або перепідключення…', 'err');
+      $('btnSse').disabled = true; $('btnSseStop').disabled = false;
+    };
+    $('btnSseStop').onclick = () => {
+      if (es) es.close(); es = null;
+      $('btnSse').disabled = false; $('btnSseStop').disabled = true;
+      log('listSse', 'Потік зупинено');
+    };
+
+    // ---------- REST-сценарій ----------
+    $('btnStatus').onclick = async () => {
+      const id = $('rxId').value.trim();
+      const body = { status: $('status').value };
+      if ($('email').value.trim()) body.customerEmail = $('email').value.trim();
+      if ($('comment').value.trim()) body.pharmacistComment = $('comment').value.trim();
+      try {
+        const res = await fetch(`${SERVER}/prescriptions/${encodeURIComponent(id)}/status`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const data = await res.json();
+        log('listApi', `HTTP ${res.status}: ` + (data.message || JSON.stringify(data)), res.ok && data.success ? 'ok' : 'err');
+      } catch (e) {
+        log('listApi', 'Помилка запиту: ' + e.message, 'err');
+      }
+    };
+  </script>
+</body>
+</html>

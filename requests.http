@@ -1,0 +1,69 @@
+# Сценарій перевірки (розширення "REST Client" для VS Code).
+# 1) docker compose up -d   2) npm run start:dev   3) відкрийте http://localhost:3000/client.html
+#    і приєднайтеся до кімнати prescription_101.
+# Листи дивіться у Mailpit: http://localhost:8025
+
+@host = http://localhost:3000
+
+### Список рецептів
+GET {{host}}/prescriptions
+
+### Один рецепт
+GET {{host}}/prescriptions/101
+
+### Верифікація рецепта: WebSocket-подія prescriptionApproved + лист -> 200
+PATCH {{host}}/prescriptions/101/status
+Content-Type: application/json
+
+{
+  "status": "APPROVED",
+  "customerEmail": "client@example.com",
+  "pharmacistComment": "Рецепт перевірено, ліки доступні в наявності."
+}
+
+### Ліки готові до видачі -> 200
+PATCH {{host}}/prescriptions/101/status
+Content-Type: application/json
+
+{
+  "status": "READY_FOR_PICKUP",
+  "customerEmail": "client@example.com"
+}
+
+### Відхилення рецепта (подія prescriptionRejected) -> 200
+PATCH {{host}}/prescriptions/102/status
+Content-Type: application/json
+
+{
+  "status": "REJECTED",
+  "customerEmail": "andrii@example.com",
+  "pharmacistComment": "Закінчився термін дії рецепта."
+}
+
+### Email не вказано: береться пошта пацієнта з рецепта -> 200
+PATCH {{host}}/prescriptions/103/status
+Content-Type: application/json
+
+{
+  "status": "APPROVED"
+}
+
+### Неіснуючий рецепт -> 404
+PATCH {{host}}/prescriptions/999/status
+Content-Type: application/json
+
+{
+  "status": "APPROVED"
+}
+
+### Некоректний статус -> 400
+PATCH {{host}}/prescriptions/101/status
+Content-Type: application/json
+
+{
+  "status": "DONE",
+  "customerEmail": "not-an-email"
+}
+
+### SSE-потік (у REST Client відображається частково; краще перевіряти у client.html або curl -N)
+GET {{host}}/notifications/events/stream
